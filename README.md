@@ -397,7 +397,9 @@ logger.Debugf("snapshot: %v", ll.Lazy(func() map[string]int {
 The value is computed only when the entry is actually written, and `lx.Lazy`
 implements `String` and `MarshalJSON` so it works for text and JSON output alike.
 `logger.Lazy(fn)` is the same thing as a method, for call sites that prefer
-`logger.` over `ll.`.
+`logger.` over `ll.`. Lazy values render through `String`, so use them with `%v`
+or `%s`: a typed verb such as `%d` needs the value itself. Each render evaluates
+the function again, so a value shared by several lines runs once per emitted line.
 
 When the whole message is expensive, `Report` builds it after the level check:
 
@@ -407,8 +409,9 @@ logger.Report(lx.LevelDebug, func() string {
 })
 ```
 
-`Call` and `CallFn` group logging and run only while the logger is active. `Call`
-hands the logger in; `CallFn` does not, so the block chooses its own:
+`Call` and `CallFn` group logging and run only while the logger is active. Each
+call inside still filters on its own level, so a block may mix levels freely.
+`Call` hands the logger in; `CallFn` does not, so the block chooses its own:
 
 ```go
 logger.Call(func(l *ll.Logger) {

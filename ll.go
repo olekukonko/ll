@@ -225,7 +225,8 @@ func (l *Logger) Benchmark(start time.Time) time.Duration {
 }
 
 // Call runs fn with this logger when logging is active, handing the logger over
-// so the block does not depend on package-level defaults. It is thread-safe.
+// so the block does not depend on package-level defaults. Each call inside filters
+// on its own level; the block itself makes no level decision.
 // Example:
 //
 //	logger.Call(func(l *Logger) {
@@ -239,8 +240,9 @@ func (l *Logger) Call(fn func(*Logger)) {
 }
 
 // CallCtx runs fn with a logger derived from ctx when logging is active, so the
-// entries it logs carry the extracted context fields. A done context does not
-// stop the block: fn decides whether to abandon expensive work of its own.
+// entries it logs carry the extracted context fields. Each call inside filters on
+// its own level. A done context does not stop the block: fn decides whether to
+// abandon expensive work of its own.
 // Example:
 //
 //	logger.CallCtx(ctx, func(l *Logger) {
@@ -254,7 +256,8 @@ func (l *Logger) CallCtx(ctx context.Context, fn func(*Logger)) {
 }
 
 // CallFn runs fn when logging is active. Unlike Call it hands over no logger, so
-// anything logged inside uses whichever logger the caller chooses.
+// anything logged inside uses whichever logger the caller chooses. Each call
+// inside filters on its own level.
 // Example:
 //
 //	logger.CallFn(func() {
@@ -272,12 +275,14 @@ func (l *Logger) canEmit() bool {
 	return Active() && l.enabled.Load() == lx.Active && !l.suspend.Load()
 }
 
-// CanLog checks if a log at the given level would be emitted, considering enablement,
-// log level, namespaces, sampling, and rate limits. It is thread-safe via shouldLog.
+// CanLog checks if a log at the given level would be emitted, considering the global
+// switch, enablement, the level threshold, and namespace rules. It is thread-safe via
+// shouldLog. Middleware such as sampling or rate limiting runs later and can still drop
+// the entry.
 // Example:
 //
-//	logger := New("app").Enable().Level(lx.LevelWarn)
-//	canLog := logger.CanLog(lx.LevelInfo) // false
+//	logger := New("app").Enable().Level(lx.LevelInfo)
+//	canLog := logger.CanLog(lx.LevelDebug) // false
 func (l *Logger) CanLog(level lx.LevelType) bool {
 	return l.shouldLog(level)
 }
@@ -1445,6 +1450,8 @@ func (l *Logger) Remove(m *Middleware) {
 
 // Report builds the message with fn and logs it at level. fn is not called when
 // the level is filtered out, so expensive messages cost nothing in production.
+// Middleware such as sampling or rate limiting still runs afterwards and can drop
+// the entry once fn has run.
 // Example:
 //
 //	logger.Report(lx.LevelDebug, func() string {
@@ -1836,8 +1843,9 @@ func (l *Logger) emit(level lx.LevelType, class lx.ClassType, msg string, fields
 	// Defer handles pool return
 }
 
-// shouldLog determines if a log should be emitted based on enabled state, level,
-// namespaces, sampling, and rate limits, caching namespace results for performance.
+// shouldLog determines if a log should be emitted based on the global switch,
+// enablement, the level threshold, and namespace rules, caching namespace results
+// for performance.
 // It is thread-safe (lock-free on the common path).
 //
 // Note: levels are compared numerically (None=0 … Debug=5), so a lower value acts

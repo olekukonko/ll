@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 
@@ -313,5 +314,71 @@ func TestCallCtxSkippedWhenDisabled(t *testing.T) {
 	logger.CallCtx(context.Background(), func(*ll.Logger) { ran = true })
 	if ran {
 		t.Fatal("CallCtx ran while the logger is disabled")
+	}
+}
+
+func TestReportRunsMiddleware(t *testing.T) {
+	logger, buf := newBufferLogger(lx.LevelDebug)
+	seen := 0
+	logger.Use(ll.Middle(func(e *lx.Entry) error {
+		seen++
+		e.Fields = append(e.Fields, lx.Field{Key: "mw", Value: true})
+		return nil
+	}))
+
+	logger.Report(lx.LevelInfo, func() string { return "through middleware" })
+
+	if seen != 1 {
+		t.Fatalf("middleware saw %d entries, want 1", seen)
+	}
+	if out := buf.String(); !strings.Contains(out, "through middleware") || !strings.Contains(out, "mw=true") {
+		t.Fatalf("unexpected output: %q", out)
+	}
+}
+
+func TestReportStillDropsWhenMiddlewareRejects(t *testing.T) {
+	logger, buf := newBufferLogger(lx.LevelDebug)
+	logger.Use(ll.Middle(func(*lx.Entry) error { return errors.New("drop") }))
+
+	calls := 0
+	logger.Report(lx.LevelInfo, func() string {
+		calls++
+		return "dropped"
+	})
+
+	if calls != 1 {
+		t.Fatalf("Report ran fn %d times, want 1", calls)
+	}
+	if buf.Len() != 0 {
+		t.Fatalf("middleware rejection should write nothing, got %q", buf.String())
+	}
+}
+
+func TestLazyTextField(t *testing.T) {
+	logger, buf := newBufferLogger(lx.LevelInfo)
+
+	logger.Fields("payload", ll.Lazy(func() map[string]int {
+		return map[string]int{"n": 2}
+	})).Info("payload")
+
+	if out := buf.String(); !strings.Contains(out, "payload=map[n:2]") {
+		t.Fatalf("unexpected output: %q", out)
+	}
+}
+
+func TestCallFiltersEachLineInsideBlock(t *testing.T) {
+	logger, buf := newBufferLogger(lx.LevelInfo)
+
+	logger.Call(func(l *ll.Logger) {
+		l.Debug("debug line")
+		l.Info("info line")
+	})
+
+	out := buf.String()
+	if strings.Contains(out, "debug line") {
+		t.Fatalf("filtered debug line was emitted: %q", out)
+	}
+	if !strings.Contains(out, "info line") {
+		t.Fatalf("info line missing: %q", out)
 	}
 }

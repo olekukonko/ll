@@ -442,12 +442,12 @@ func CallFn(fn func()) {
 }
 
 // CanLog checks if a log at the given level would be emitted by the default logger.
-// It considers enablement, log level, namespaces, sampling, and rate limits.
-// Thread-safe via the Logger’s shouldLog method.
+// It considers the global switch, enablement, the level threshold, and namespace rules.
+// Middleware such as sampling or rate limiting runs later and can still drop the entry.
 // Example:
 //
-//	ll.Level(lx.LevelWarn)
-//	canLog := ll.CanLog(lx.LevelInfo) // false
+//	ll.Level(lx.LevelInfo)
+//	canLog := ll.CanLog(lx.LevelDebug) // false
 func CanLog(level lx.LevelType) bool {
 	return defaultLogger.CanLog(level)
 }
