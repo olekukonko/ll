@@ -409,6 +409,38 @@ func Clear() *Logger {
 	return defaultLogger.Clear()
 }
 
+// Call runs fn with the default logger when logging is active.
+// It is thread-safe.
+// Example:
+//
+//	ll.Call(func(l *Logger) {
+//	    l.Debug("block with the default logger")
+//	})
+func Call(fn func(*Logger)) {
+	defaultLogger.Call(fn)
+}
+
+// CallCtx runs fn with a default-logger child derived from ctx when logging is
+// active, attaching the extracted context fields to the entries logged inside.
+// Example:
+//
+//	ll.CallCtx(ctx, func(l *Logger) {
+//	    l.Info("handled")
+//	})
+func CallCtx(ctx context.Context, fn func(*Logger)) {
+	defaultLogger.CallCtx(ctx, fn)
+}
+
+// CallFn runs fn when logging is active, without handing over a logger.
+// Example:
+//
+//	ll.CallFn(func() {
+//	    ll.Debug("block using the package-level logger")
+//	})
+func CallFn(fn func()) {
+	defaultLogger.CallFn(fn)
+}
+
 // CanLog checks if a log at the given level would be emitted by the default logger.
 // It considers enablement, log level, namespaces, sampling, and rate limits.
 // Thread-safe via the Logger’s shouldLog method.
@@ -460,6 +492,15 @@ func Printf(format string, args ...any) {
 	defaultLogger.Printf(format, args...)
 }
 
+// Report builds the message lazily and logs it at level on the default logger.
+// fn is not called when the level is filtered out.
+// Example:
+//
+//	ll.Report(lx.LevelDebug, func() string { return snapshot() })
+func Report(level lx.LevelType, fn func() string) {
+	defaultLogger.Report(level, fn)
+}
+
 // Len returns the total number of log entries sent to the handler by the default logger.
 // It provides thread-safe access to the entries counter using atomic operations.
 // Example:
@@ -500,6 +541,18 @@ func Measure(fns ...func()) time.Duration {
 //	})
 func Labels(names ...string) *Logger {
 	return defaultLogger.Labels(names...)
+}
+
+// Lazy defers evaluation of a value until a handler renders it.
+// The result implements fmt.Stringer and json.Marshaler.
+// Example:
+//
+//	logger.Debugf("snapshot: %v", ll.Lazy(snapshot))
+func Lazy[T any](fn func() T) lx.Lazy {
+	if fn == nil {
+		return lx.Lazy{}
+	}
+	return lx.NewLazy(func() any { return fn() })
 }
 
 // Since creates a timer that will log the duration when completed

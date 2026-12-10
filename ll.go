@@ -224,6 +224,54 @@ func (l *Logger) Benchmark(start time.Time) time.Duration {
 	return duration
 }
 
+// Call runs fn with this logger when logging is active, handing the logger over
+// so the block does not depend on package-level defaults. It is thread-safe.
+// Example:
+//
+//	logger.Call(func(l *Logger) {
+//	    l.Debug("render start")
+//	})
+func (l *Logger) Call(fn func(*Logger)) {
+	if fn == nil || !l.canEmit() {
+		return
+	}
+	fn(l)
+}
+
+// CallCtx runs fn with a logger derived from ctx when logging is active, so the
+// entries it logs carry the extracted context fields. A done context does not
+// stop the block: fn decides whether to abandon expensive work of its own.
+// Example:
+//
+//	logger.CallCtx(ctx, func(l *Logger) {
+//	    l.Info("handled") // carries fields extracted from ctx
+//	})
+func (l *Logger) CallCtx(ctx context.Context, fn func(*Logger)) {
+	if fn == nil || !l.canEmit() {
+		return
+	}
+	fn(l.Ctx(ctx))
+}
+
+// CallFn runs fn when logging is active. Unlike Call it hands over no logger, so
+// anything logged inside uses whichever logger the caller chooses.
+// Example:
+//
+//	logger.CallFn(func() {
+//	    logger.Debug("block without a handed logger")
+//	})
+func (l *Logger) CallFn(fn func()) {
+	if fn == nil || !l.canEmit() {
+		return
+	}
+	fn()
+}
+
+// canEmit reports whether a block run by Call or CallFn could produce output.
+func (l *Logger) canEmit() bool {
+	return Active() && l.enabled.Load() == lx.Active && !l.suspend.Load()
+}
+
 // CanLog checks if a log at the given level would be emitted, considering enablement,
 // log level, namespaces, sampling, and rate limits. It is thread-safe via shouldLog.
 // Example:
@@ -1096,6 +1144,16 @@ func (l *Logger) Labels(names ...string) *Logger {
 	return l
 }
 
+// Lazy defers evaluation of fn until the value is rendered. It is the method
+// form of lx.NewLazy; the generic ll.Lazy avoids the func() any conversion at
+// call sites.
+// Example:
+//
+//	logger.Lazy(func() any { return expensiveSnapshot() })
+func (l *Logger) Lazy(fn func() any) lx.Lazy {
+	return lx.NewLazy(fn)
+}
+
 // Level sets the minimum log level, ignoring messages below it. It is thread-safe using
 // a write lock and returns the logger for chaining.
 // Example:
@@ -1383,6 +1441,20 @@ func (l *Logger) Printf(format string, args ...any) {
 //	logger.Remove(mw) // Removes middleware
 func (l *Logger) Remove(m *Middleware) {
 	m.Remove()
+}
+
+// Report builds the message with fn and logs it at level. fn is not called when
+// the level is filtered out, so expensive messages cost nothing in production.
+// Example:
+//
+//	logger.Report(lx.LevelDebug, func() string {
+//	    return fmt.Sprintf("snapshot: %v", snapshot())
+//	})
+func (l *Logger) Report(level lx.LevelType, fn func() string) {
+	if fn == nil || l.suspend.Load() || !l.shouldLog(level) {
+		return
+	}
+	l.logChecked(level, lx.ClassText, fn(), nil, false)
 }
 
 // Resume reactivates logging for the current logger after it has been suspended.
