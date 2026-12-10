@@ -344,17 +344,17 @@ func (l *Logger) Debug(args ...any) {
 	l.logChecked(lx.LevelDebug, lx.ClassText, cat.Space(args...), nil, false)
 }
 
-// Debugf logs a formatted message at Debug level, delegating to Debug. It is thread-safe.
+// Debugf logs a formatted message at Debug level. The format is applied only
+// when Debug is enabled.
 // Example:
 //
 //	logger := New("app").Enable().Level(lx.LevelDebug)
 //	logger.Debugf("Debug %s", "message") // Output: [app] DEBUG: Debug message
 func (l *Logger) Debugf(format string, args ...any) {
-	// check if suspended
-	if l.suspend.Load() {
+	if l.suspend.Load() || !l.shouldLog(lx.LevelDebug) {
 		return
 	}
-	l.Debug(fmt.Sprintf(format, args...))
+	l.logChecked(lx.LevelDebug, lx.ClassText, fmt.Sprintf(format, args...), nil, false)
 }
 
 // Disable deactivates logging, suppressing all logs regardless of level or namespace.
@@ -624,17 +624,18 @@ func (l *Logger) Error(args ...any) {
 	l.logChecked(lx.LevelError, lx.ClassText, cat.Space(args...), nil, false)
 }
 
-// Errorf logs a formatted message at Error level, delegating to Error. It is thread-safe.
+// Errorf logs a formatted message at Error level. The format is applied only
+// when Error is enabled.
 // Example:
 //
 //	logger := New("app").Enable()
 //	logger.Errorf("Error %s", "occurred") // Output: [app] ERROR: Error occurred
 func (l *Logger) Errorf(format string, args ...any) {
-	// check if suspended
-	if l.suspend.Load() {
+	if l.suspend.Load() || !l.shouldLog(lx.LevelError) {
 		return
 	}
-	l.Error(fmt.Errorf(format, args...))
+	err := fmt.Errorf(format, args...)
+	l.logChecked(lx.LevelError, lx.ClassText, err.Error(), nil, false)
 }
 
 // Fatal logs a message at Error level with a stack trace and exits the program with
@@ -1049,16 +1050,17 @@ func (l *Logger) Info(args ...any) {
 	l.logChecked(lx.LevelInfo, lx.ClassText, cat.Space(args...), nil, false)
 }
 
-// Infof logs a formatted message at Info level, delegating to Info. It is thread-safe.
+// Infof logs a formatted message at Info level. The format is applied only when
+// Info is enabled.
 // Example:
 //
 //	logger := New("app").Enable().Style(lx.NestedPath)
 //	logger.Infof("Started %s", "now") // Output: [app]: INFO: Started now
 func (l *Logger) Infof(format string, args ...any) {
-	if l.suspend.Load() {
+	if l.suspend.Load() || !l.shouldLog(lx.LevelInfo) {
 		return
 	}
-	l.Info(fmt.Sprintf(format, args...))
+	l.logChecked(lx.LevelInfo, lx.ClassText, fmt.Sprintf(format, args...), nil, false)
 }
 
 // Len returns the total number of log entries sent to the handler, using atomic operations
@@ -1359,16 +1361,17 @@ func (l *Logger) Println(args ...any) {
 	l.logChecked(lx.LevelNone, lx.ClassRaw, cat.SuffixWith(lx.Space, lx.Newline, args...), nil, false)
 }
 
-// Printf logs a formatted message at Info level, delegating to Print. It is thread-safe.
+// Printf logs a formatted message at Info level. The format is applied only when
+// Info is enabled.
 // Example:
 //
 //	logger := New("app").Enable()
 //	logger.Printf("Message %s", "value") // Output: [app] INFO: Message value
 func (l *Logger) Printf(format string, args ...any) {
-	if l.suspend.Load() {
+	if l.suspend.Load() || !l.shouldLog(lx.LevelInfo) {
 		return
 	}
-	l.Print(fmt.Sprintf(format, args...))
+	l.logChecked(lx.LevelNone, lx.ClassRaw, fmt.Sprintf(format, args...), nil, false)
 }
 
 // Remove removes middleware by the reference returned from Use, delegating to the
@@ -1446,14 +1449,17 @@ func (l *Logger) Stack(args ...any) {
 	}
 }
 
-// Stackf logs a formatted message at Error level with a stack trace, delegating to Stack.
-// It is thread-safe.
+// Stackf logs a formatted message at Error level with a stack trace. The format
+// is applied only when Error is enabled.
 // Example:
 //
 //	logger := New("app").Enable()
 //	logger.Stackf("Critical %s", "error") // Output: [app] ERROR: Critical error [stack=...]
 func (l *Logger) Stackf(format string, args ...any) {
-	l.Stack(fmt.Sprintf(format, args...))
+	if l.suspend.Load() || !l.shouldLog(lx.LevelError) {
+		return
+	}
+	l.logChecked(lx.LevelError, lx.ClassStack, fmt.Sprintf(format, args...), nil, true)
 }
 
 // StackSize sets the buffer size for stack trace capture in Stack, Fatal, and Panic methods.
@@ -1560,16 +1566,17 @@ func (l *Logger) Warn(args ...any) {
 	l.logChecked(lx.LevelWarn, lx.ClassText, cat.Space(args...), nil, false)
 }
 
-// Warnf logs a formatted message at Warn level, delegating to Warn. It is thread-safe.
+// Warnf logs a formatted message at Warn level. The format is applied only when
+// Warn is enabled.
 // Example:
 //
 //	logger := New("app").Enable()
 //	logger.Warnf("Warning %s", "issued") // Output: [app] WARN: Warning issued
 func (l *Logger) Warnf(format string, args ...any) {
-	if l.suspend.Load() {
+	if l.suspend.Load() || !l.shouldLog(lx.LevelWarn) {
 		return
 	}
-	l.Warn(fmt.Sprintf(format, args...))
+	l.logChecked(lx.LevelWarn, lx.ClassText, fmt.Sprintf(format, args...), nil, false)
 }
 
 // Warning is an alias for Warn that logs a message or object at the warning level
