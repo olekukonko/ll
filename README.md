@@ -9,6 +9,7 @@
 - **Structured Logging** - Add key-value metadata for machine-readable logs
 - **Middleware Pipeline** - Customize log processing with rate limiting, sampling, and deduplication
 - **Conditional & Error-Based Logging** - Optimize performance with fluent `If`, `IfErr`, `IfAny`, `IfOne` chains
+- **Lazy Arguments** - `Lazy` and `Report` keep expensive values and messages unbuilt when a level is filtered; `Call`/`CallFn` scope logging blocks
 - **Multiple Output Formats** - Text, JSON, colorized ANSI, syslog, VictoriaLogs, and `slog` integration
 - **Advanced Debugging Utilities** - Source-aware `Dbg()`, hex/ASCII `Dump()`, private field `Inspect()`, and stack traces
 - **Observability Hooks** - Dynamic-level `Log`/`Logf`, opt-in caller reporting, and `context.Context` field extraction
@@ -383,6 +384,52 @@ logger := ll.New("payment").Handler(
 
 
 
+### 12. Lazy Values, Reports and Blocks
+
+Arguments are evaluated before the method runs, so wrap the expensive ones:
+
+```go
+logger.Debugf("snapshot: %v", ll.Lazy(func() map[string]int {
+    return expensiveSnapshot()
+}))
+```
+
+The value is computed only when the entry is actually written, and `lx.Lazy`
+implements `String` and `MarshalJSON` so it works for text and JSON output alike.
+`logger.Lazy(fn)` is the same thing as a method, for call sites that prefer
+`logger.` over `ll.`.
+
+When the whole message is expensive, `Report` builds it after the level check:
+
+```go
+logger.Report(lx.LevelDebug, func() string {
+    return fmt.Sprintf("snapshot: %v", expensiveSnapshot())
+})
+```
+
+`Call` and `CallFn` group logging and run only while the logger is active. `Call`
+hands the logger in; `CallFn` does not, so the block chooses its own:
+
+```go
+logger.Call(func(l *ll.Logger) {
+    l.Debug("start")
+    l.Debugf("snapshot: %v", ll.Lazy(expensiveSnapshot))
+})
+
+logger.CallFn(func() {
+    logger.Debug("block without the logger argument")
+})
+```
+
+For a block that runs a side effect, check the level once with `CanLog`:
+
+```go
+if logger.CanLog(lx.LevelDebug) {
+    trace := startTrace()
+    defer trace.stop()
+}
+```
+
 ## Real-World Examples
 
 ### Web Server with Structured Logging
@@ -473,6 +520,9 @@ Benchmarks on Apple M3 Pro (Go 1.27, 12 CPUs, parallel, writing to `io.Discard`)
 | Operation | Time/op | Allocations |
 |-----------|---------|-------------|
 | Skipped by level (ordered levels, opt-in) | **~2 ns** | **0** |
+| `Debugf` filtered by level | ~0.3 ns | **0** |
+| `Report` filtered by level | ~0.3 ns | **0** |
+| `Debugf` filtered, lazy argument | ~10 ns | 2 |
 | Disabled logger | ~7 ns | **0** |
 | Disabled logger + `Fields(...)` | ~10 ns | **0** |
 | Simple text log | ~118 ns | **0** |

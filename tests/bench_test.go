@@ -1,6 +1,7 @@
 package tests
 
 import (
+	"fmt"
 	"io"
 	"testing"
 	"time"
@@ -455,4 +456,56 @@ func BenchmarkFatalExits(b *testing.B) {
 	for i := 0; i < b.N; i++ {
 		logger.Fatal("fatal error")
 	}
+}
+
+// BenchmarkDebugfFiltered measures a formatted Debug call that the level filters out.
+func BenchmarkDebugfFiltered(b *testing.B) {
+	logger := newTestLogger(lx.LevelInfo)
+
+	b.ResetTimer()
+	b.RunParallel(func(pb *testing.PB) {
+		for pb.Next() {
+			logger.Debugf("value=%v", 42)
+		}
+	})
+}
+
+// BenchmarkLazyFiltered measures a filtered Debug call whose value is built lazily.
+func BenchmarkLazyFiltered(b *testing.B) {
+	logger := newTestLogger(lx.LevelInfo)
+	value := map[string]int{"a": 1}
+
+	b.ResetTimer()
+	b.RunParallel(func(pb *testing.PB) {
+		for pb.Next() {
+			logger.Debugf("value=%v", ll.Lazy(func() map[string]int { return value }))
+		}
+	})
+}
+
+// BenchmarkReportFiltered measures a Report whose message the level filters out.
+func BenchmarkReportFiltered(b *testing.B) {
+	logger := newTestLogger(lx.LevelInfo)
+	value := map[string]int{"a": 1}
+
+	b.ResetTimer()
+	b.RunParallel(func(pb *testing.PB) {
+		for pb.Next() {
+			logger.Report(lx.LevelDebug, func() string {
+				return fmt.Sprintf("value=%v", value)
+			})
+		}
+	})
+}
+
+// BenchmarkCallFnFiltered measures CallFn on a logger that emits nothing.
+func BenchmarkCallFnFiltered(b *testing.B) {
+	logger := newTestLogger(lx.LevelInfo)
+
+	b.ResetTimer()
+	b.RunParallel(func(pb *testing.PB) {
+		for pb.Next() {
+			logger.CallFn(func() {})
+		}
+	})
 }
